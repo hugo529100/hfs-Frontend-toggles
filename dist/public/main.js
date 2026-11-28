@@ -8,6 +8,153 @@
     const h = HFS.h
 
     // ============================================================
+    // 0. 工具列按鈕尺寸：動態對齊 #breadcrumb-parent
+    //    量測麵包屑返回鍵的實際外框（含 border），把寬、高、圖示字級
+    //    寫入 CSS 變數；style.css 的 #refreshButton / #refreshListButton /
+    //    #tileSizeButton 以 var() 套用，因此縮放視窗、換主題、字型載入
+    //    或返回鍵被隱藏/顯示時都能自動跟上。
+    // ============================================================
+    const BTN_SIZE_VARS = {
+        width: '--frontend-toggles-btn-width',
+        height: '--frontend-toggles-btn-height',
+        font: '--frontend-toggles-btn-font-size'
+    }
+
+    // 最後一次量到的尺寸；返回鍵被隱藏（display:none）時沿用，
+    // 避免按鈕突然跳回後備尺寸。
+    let lastBreadcrumbButtonSize = null
+    let breadcrumbSizeObserver = null
+    let breadcrumbSizeObserverTarget = null
+    let breadcrumbSizeRaf = null
+
+    // 量測元素 border-box 的版面尺寸（content + padding + border）。
+    // 使用 computed style 可避免 CSS zoom / transform 讓尺寸被放大一次；
+    // 若主題讓元素成為 display:inline（computed width/height 為 auto），
+    // 才退回 getBoundingClientRect 並除以目前的 root zoom。
+    const measureLayoutBox = (el) => {
+        if (!el || !el.isConnected) return null
+
+        const cs = window.getComputedStyle(el)
+        if (cs.display === 'none' || cs.visibility === 'hidden') return null
+
+        const rect = el.getBoundingClientRect()
+        if (!(rect.width > 0) || !(rect.height > 0)) return null
+
+        const px = v => parseFloat(v) || 0
+        let width = parseFloat(cs.width)
+        let height = parseFloat(cs.height)
+
+        if (isFinite(width) && isFinite(height)) {
+            if (cs.boxSizing !== 'border-box') {
+                width += px(cs.paddingLeft) + px(cs.paddingRight)
+                    + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
+                height += px(cs.paddingTop) + px(cs.paddingBottom)
+                    + px(cs.borderTopWidth) + px(cs.borderBottomWidth)
+            }
+        } else {
+            const rootZoom = parseFloat(window.getComputedStyle(document.documentElement).zoom)
+            const zoom = rootZoom > 0 && isFinite(rootZoom) ? rootZoom : 1
+            width = rect.width / zoom
+            height = rect.height / zoom
+        }
+
+        if (!(width > 0) || !(height > 0)) return null
+        return { width, height, cs }
+    }
+
+    const measureBreadcrumbButton = () => {
+        const ref = document.getElementById('breadcrumb-parent')
+        const box = measureLayoutBox(ref)
+        if (!box) return null
+
+        // 圖示字級跟隨麵包屑圖示（通常 1.2em），但不得高過按鈕，
+        // 避免小螢幕放大字級時圖示溢出。
+        const icon = ref.querySelector('.icon')
+        const iconFontSize = parseFloat(window.getComputedStyle(icon || ref).fontSize) || 14
+        const font = Math.max(10, Math.min(iconFontSize, box.height * 0.62))
+
+        return { width: box.width, height: box.height, font }
+    }
+
+    const applyToolbarButtonSize = () => {
+        const measured = measureBreadcrumbButton()
+        if (measured) lastBreadcrumbButtonSize = measured
+
+        const size = lastBreadcrumbButtonSize
+        if (!size) return
+
+        const width = size.width.toFixed(3) + 'px'
+        const height = size.height.toFixed(3) + 'px'
+        const font = size.font.toFixed(3) + 'px'
+        const rootStyle = document.documentElement.style
+
+        // 只在值有變動時寫入，避免 ResizeObserver 反覆觸發多餘的樣式重算
+        if (rootStyle.getPropertyValue(BTN_SIZE_VARS.width) !== width) {
+            rootStyle.setProperty(BTN_SIZE_VARS.width, width)
+        }
+        if (rootStyle.getPropertyValue(BTN_SIZE_VARS.height) !== height) {
+            rootStyle.setProperty(BTN_SIZE_VARS.height, height)
+        }
+        if (rootStyle.getPropertyValue(BTN_SIZE_VARS.font) !== font) {
+            rootStyle.setProperty(BTN_SIZE_VARS.font, font)
+        }
+    }
+
+    const scheduleToolbarButtonSize = () => {
+        if (breadcrumbSizeRaf) return
+        breadcrumbSizeRaf = requestAnimationFrame(() => {
+            breadcrumbSizeRaf = null
+            applyToolbarButtonSize()
+        })
+    }
+
+    // 麵包屑換頁時節點可能被替換，重新掛上 ResizeObserver
+    const watchBreadcrumbButton = () => {
+        const ref = document.getElementById('breadcrumb-parent')
+
+        if (breadcrumbSizeObserver && breadcrumbSizeObserverTarget === ref) {
+            scheduleToolbarButtonSize()
+            return
+        }
+
+        if (breadcrumbSizeObserver) {
+            breadcrumbSizeObserver.disconnect()
+            breadcrumbSizeObserver = null
+        }
+
+        breadcrumbSizeObserverTarget = ref
+        if (ref && typeof ResizeObserver === 'function') {
+            breadcrumbSizeObserver = new ResizeObserver(scheduleToolbarButtonSize)
+            breadcrumbSizeObserver.observe(ref)
+        }
+
+        scheduleToolbarButtonSize()
+    }
+
+    const onWindowResize = () => scheduleToolbarButtonSize()
+    window.addEventListener('resize', onWindowResize)
+    window.addEventListener('orientationchange', onWindowResize)
+
+    HFS.onEvent('afterBreadcrumbs', () => {
+        watchBreadcrumbButton()
+        // 等按鈕插入、主題與字型套用完成後再量一次
+        setTimeout(watchBreadcrumbButton, 50)
+        setTimeout(watchBreadcrumbButton, 300)
+        setTimeout(watchBreadcrumbButton, 1000)
+    })
+
+    HFS.watchState('list', () => {
+        watchBreadcrumbButton()
+        setTimeout(watchBreadcrumbButton, 100)
+    }, false)
+
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(scheduleToolbarButtonSize).catch(() => {})
+    }
+
+    setTimeout(watchBreadcrumbButton, 0)
+
+    // ============================================================
     // 1. 原有功能：隱藏按鈕
     // ============================================================
     const applyStyle = (selector, hide) => {
@@ -17,6 +164,8 @@
     }
 
     const updateUI = () => {
+        // 先量測再套用隱藏：若使用者隱藏了返回鍵，仍能沿用它的尺寸
+        applyToolbarButtonSize()
         applyStyle('.breadcrumb:nth-of-type(2)', config.hideHomeBtn)
         applyStyle('.breadcrumb:nth-of-type(1)', config.hideBackBtn)
         applyStyle('#zip-button', config.hideZipBtn)
@@ -419,6 +568,9 @@ menu-bar-walkie-btn`
 
     // 預覽視窗全屏按鈕的 observer，提升到模組層級以便 beforeUnload 清理
     let previewObserver = null
+    let previewSizeObserver = null
+    let previewSizeRaf = null
+    let onPreviewWindowResize = null
 
     const toggleFullscreen = () => {
         const el = document.documentElement
@@ -503,13 +655,117 @@ menu-bar-walkie-btn`
     })
 
     if (config.enableFullscreenBtn) {
+        // ---- 預覽列全屏按鈕：動態對齊旁邊的 Menu 按鈕（.fa-menu） ----
+        const PREVIEW_BTN_SIZE_VARS = {
+            width: '--frontend-toggles-preview-btn-width',
+            height: '--frontend-toggles-preview-btn-height',
+            font: '--frontend-toggles-preview-btn-font-size',
+            marginTop: '--frontend-toggles-preview-btn-margin-top',
+            radius: '--frontend-toggles-preview-btn-radius'
+        }
+
+        let lastPreviewButtonSize = null
+        let previewSizeObserverTarget = null
+
+        const getPreviewMenuButton = () => {
+            const icon = document.querySelector('.file-show .bar .controls .icon.fa-menu')
+            return icon ? icon.closest('button') : null
+        }
+
+        const measurePreviewButton = () => {
+            // 只在我們的全屏按鈕存在時才需要對齊
+            if (!document.querySelector('.preview-controls-fullscreen-btn')) return null
+
+            const ref = getPreviewMenuButton()
+            const box = measureLayoutBox(ref)
+            if (!box) return null
+
+            // 字級跟隨 Menu 按鈕內的圖示，圖示大小才不會忽大忽小
+            const icon = ref.querySelector('.icon')
+            const iconFontSize = parseFloat(window.getComputedStyle(icon || ref).fontSize) || 10.8
+            const font = Math.max(8, Math.min(iconFontSize, box.height * 0.68))
+
+            // Menu 按鈕有 margin-top（此主題為 2px），一併複製才能垂直對齊
+            const marginTop = parseFloat(box.cs.marginTop) || 0
+            // 圓角也複製，避免字級不同導致 .3em 圓角看起來不一致
+            const radius = box.cs.borderTopLeftRadius || '3.24px'
+
+            return { width: box.width, height: box.height, font, marginTop, radius }
+        }
+
+        const applyPreviewButtonSize = () => {
+            const measured = measurePreviewButton()
+            if (measured) lastPreviewButtonSize = measured
+
+            const size = lastPreviewButtonSize
+            if (!size) return
+
+            const width = size.width.toFixed(3) + 'px'
+            const height = size.height.toFixed(3) + 'px'
+            const font = size.font.toFixed(3) + 'px'
+            const marginTop = size.marginTop.toFixed(3) + 'px'
+            const radius = size.radius || '3.24px'
+            const rootStyle = document.documentElement.style
+
+            if (rootStyle.getPropertyValue(PREVIEW_BTN_SIZE_VARS.width) !== width) {
+                rootStyle.setProperty(PREVIEW_BTN_SIZE_VARS.width, width)
+            }
+            if (rootStyle.getPropertyValue(PREVIEW_BTN_SIZE_VARS.height) !== height) {
+                rootStyle.setProperty(PREVIEW_BTN_SIZE_VARS.height, height)
+            }
+            if (rootStyle.getPropertyValue(PREVIEW_BTN_SIZE_VARS.font) !== font) {
+                rootStyle.setProperty(PREVIEW_BTN_SIZE_VARS.font, font)
+            }
+            if (rootStyle.getPropertyValue(PREVIEW_BTN_SIZE_VARS.marginTop) !== marginTop) {
+                rootStyle.setProperty(PREVIEW_BTN_SIZE_VARS.marginTop, marginTop)
+            }
+            if (rootStyle.getPropertyValue(PREVIEW_BTN_SIZE_VARS.radius) !== radius) {
+                rootStyle.setProperty(PREVIEW_BTN_SIZE_VARS.radius, radius)
+            }
+        }
+
+        const schedulePreviewButtonSize = () => {
+            if (previewSizeRaf) return
+            previewSizeRaf = requestAnimationFrame(() => {
+                previewSizeRaf = null
+                applyPreviewButtonSize()
+            })
+        }
+
+        // 預覽換檔或重繪時 Menu 按鈕可能被替換，重新掛上 ResizeObserver
+        const watchPreviewButton = () => {
+            const ref = getPreviewMenuButton()
+
+            if (previewSizeObserver && previewSizeObserverTarget === ref) return
+
+            if (previewSizeObserver) {
+                previewSizeObserver.disconnect()
+                previewSizeObserver = null
+            }
+
+            previewSizeObserverTarget = ref
+            if (ref && typeof ResizeObserver === 'function') {
+                previewSizeObserver = new ResizeObserver(schedulePreviewButtonSize)
+                previewSizeObserver.observe(ref)
+            }
+
+            schedulePreviewButtonSize()
+        }
+
+        onPreviewWindowResize = () => schedulePreviewButtonSize()
+        window.addEventListener('resize', onPreviewWindowResize)
+        window.addEventListener('orientationchange', onPreviewWindowResize)
+
         // 冪等注入：每次呼叫都先檢查 DOM，已存在就跳過
         const addPreviewFullscreenButton = () => {
             const controls = document.querySelector('.file-show .bar .controls')
             if (!controls) return
 
             // 已存在就不重複插入
-            if (controls.querySelector('.preview-controls-fullscreen-btn')) return
+            if (controls.querySelector('.preview-controls-fullscreen-btn')) {
+                watchPreviewButton()
+                return
+            }
 
             const btn = document.createElement('button')
             btn.className = 'preview-controls-fullscreen-btn'
@@ -524,6 +780,8 @@ menu-bar-walkie-btn`
             } else {
                 controls.appendChild(btn)
             }
+
+            watchPreviewButton()
         }
 
         // 觀察 body 深層變化（subtree: true），預覽打開/關閉都會命中
@@ -907,9 +1165,33 @@ menu-bar-walkie-btn`
             clearTimeout(tileSizeClickTimer)
             tileSizeClickTimer = null
         }
+        if (breadcrumbSizeObserver) {
+            breadcrumbSizeObserver.disconnect()
+            breadcrumbSizeObserver = null
+            breadcrumbSizeObserverTarget = null
+        }
+        if (breadcrumbSizeRaf) {
+            cancelAnimationFrame(breadcrumbSizeRaf)
+            breadcrumbSizeRaf = null
+        }
+        window.removeEventListener('resize', onWindowResize)
+        window.removeEventListener('orientationchange', onWindowResize)
         if (previewObserver) {
             previewObserver.disconnect()
             previewObserver = null
+        }
+        if (previewSizeObserver) {
+            previewSizeObserver.disconnect()
+            previewSizeObserver = null
+        }
+        if (previewSizeRaf) {
+            cancelAnimationFrame(previewSizeRaf)
+            previewSizeRaf = null
+        }
+        if (onPreviewWindowResize) {
+            window.removeEventListener('resize', onPreviewWindowResize)
+            window.removeEventListener('orientationchange', onPreviewWindowResize)
+            onPreviewWindowResize = null
         }
         document.removeEventListener('click', handleOutsideClick)
     })

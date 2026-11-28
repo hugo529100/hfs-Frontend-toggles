@@ -1,31 +1,45 @@
-/* style.css - 保持原樣，不新增多餘 CSS */
-/* 刷新按钮样式 */
-#refreshButton {
-  padding: 6px 10px;
-  font-size: 14px;
-  height: 32px;
-  cursor: pointer;
-  transition: all 0.2s ease;
+/* style.css - 刷新 / 列表刷新 / tile size / 預覽全屏按鈕 */
+/*
+ * 按鈕尺寸由 main.js 量測相鄰元素後寫入以下 CSS 變數，style.css 只負責套用：
+ * - 三個工具列按鈕對齊 #breadcrumb-parent（麵包屑返回鍵）
+ * - 預覽列全屏按鈕對齊旁邊的 Menu 按鈕（.fa-menu）
+ * 因此視窗縮放、換主題、字型載入、CSS zoom 或元素隱藏/顯示時都能即時跟上。
+ * 變數未寫入前沿用後備值。
+ */
+:root {
+  --frontend-toggles-btn-width: 2.57em;
+  --frontend-toggles-btn-height: 2.5em;
+  --frontend-toggles-btn-font-size: 1em;
+  --frontend-toggles-preview-btn-width: 1.8em;
+  --frontend-toggles-preview-btn-height: 1.6667em;
+  --frontend-toggles-preview-btn-font-size: 12px;
+  --frontend-toggles-preview-btn-margin-top: 0px;
+  --frontend-toggles-preview-btn-radius: 3.24px;
 }
 
-#refreshListButton {
-  padding: 6px 10px;
-  font-size: 14px;
-  height: 32px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
+#refreshButton,
+#refreshListButton,
 #tileSizeButton {
-  padding: 6px 10px;
-  font-size: 14px;
-  height: 32px;
+  box-sizing: border-box;
+  width: var(--frontend-toggles-btn-width);
+  height: var(--frontend-toggles-btn-height);
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--frontend-toggles-btn-font-size);
+  line-height: 1;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .refresh-container {
   display: inline-flex;
+  align-items: center;
+  height: var(--frontend-toggles-btn-height);
   gap: 2px;
   vertical-align: middle;
 }
@@ -37,13 +51,51 @@
 }*/
 
 .preview-controls-fullscreen-btn {
-  font-size: 12px;
-  cursor: pointer;
+  box-sizing: border-box;
+  width: var(--frontend-toggles-preview-btn-width);
+  height: var(--frontend-toggles-preview-btn-height);
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 0;
+  margin: var(--frontend-toggles-preview-btn-margin-top) 0 0 0;
+  border-radius: var(--frontend-toggles-preview-btn-radius);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: inherit;
-   width: 1.8em;
+  justify-content: center;
+  font-size: var(--frontend-toggles-preview-btn-font-size);
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+/*
+ * 圖示置中：flex 的 align-items:center 只會置中「行盒」，文字字符的墨跡
+ * 通常會偏上。text-box-trim 把行盒裁到文字邊界後，圖示才會真正落在按鈕中心。
+ * 舊瀏覽器不支援時，用字級比例的 translateY 作為後備。
+ */
+@supports (text-box-trim: trim-both) and (text-box-edge: text alphabetic) {
+  #refreshButton > span,
+  #refreshListButton > span,
+  #tileSizeButton > span,
+  .preview-controls-fullscreen-btn > span {
+    text-box-trim: trim-both;
+    text-box-edge: text alphabetic;
+  }
+}
+
+@supports not ((text-box-trim: trim-both) and (text-box-edge: text alphabetic)) {
+  #tileSizeButton > span {
+    transform: translateY(0.19em);
+  }
+  #refreshButton > span {
+    transform: translateY(0.23em);
+  }
+  #refreshListButton > span {
+    transform: translateY(0.14em);
+  }
+  .preview-controls-fullscreen-btn > span {
+    transform: translateY(0.12em);
+  }
 }
 
 .btn-label {

@@ -1,5 +1,5 @@
 // plugin.js
-exports.version = 3.2
+exports.version = 3.4
 exports.apiRequired = 9.6
 exports.description = "Frontend UI customization plugin - Hide/show buttons, reorder menu bar, add refresh, fullscreen controls, tile size toggle, and collapse toggle."
 exports.repo = "hugo529100/hfs-Frontend-toggles"
